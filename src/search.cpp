@@ -1139,6 +1139,8 @@ moves_loop:  // When in check, search starts here
 
     int moveCount = 0;
 
+    auto& lmrCorrection = sharedHistory.pawn_correction_entry(pos).lmr;
+
     // Step 14. Loop through all legal moves until no moves remain
     // or a beta cutoff occurs.
     while ((move = mp.next_move()) != Move::none())
@@ -1390,6 +1392,10 @@ moves_loop:  // When in check, search starts here
         // Apply the computed LMR
         if (depth >= 2 && moveCount > 1)
         {
+            const bool quietLmr = !PvNode && !ss->inCheck && !capture && !givesCheck;
+            if (quietLmr && r >= 1024)
+                r -= std::max(int(lmrCorrection), 0);
+
             // In general we want to cap the LMR depth search at newDepth, but when
             // reduction is negative, we allow this move a limited search extension
             // beyond the first move depth. To avoid search explosion, extensions
@@ -1409,11 +1415,25 @@ moves_loop:  // When in check, search starts here
                 // good enough search deeper, if it was bad enough search shallower.
                 const bool doDeeperSearch    = d < newDepth && value > bestValue + 58;
                 const bool doShallowerSearch = value < bestValue + 8;
+                const bool wasReduced       = d < newDepth;
 
                 newDepth += doDeeperSearch - doShallowerSearch;
 
                 if (newDepth > d)
+                {
+                    const Value reducedValue = value;
                     value = -search<NonPV>(pos, ss + 1, -(alpha + 1), -alpha, newDepth, !cutNode);
+
+                    if (quietLmr && wasReduced && !is_decisive(reducedValue) && !is_decisive(value)
+                        && !threads.stop.load(std::memory_order_relaxed))
+                    {
+                        const int delta = value - reducedValue;
+                        const int excess = delta - std::clamp(delta, -32, 32);
+                        constexpr int MaxBonus = CORRECTION_HISTORY_LIMIT / 4;
+                        if (excess)
+                            lmrCorrection << std::clamp(newDepth * excess, -MaxBonus, MaxBonus);
+                    }
+                }
 
                 // Post LMR continuation history updates
                 update_continuation_histories(ss, movedPiece, move.to_sq(), 1305);
