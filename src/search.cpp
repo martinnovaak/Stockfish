@@ -1349,7 +1349,8 @@ moves_loop:  // When in check, search starts here
             r += 696;
 
             r -= moveCount * 70;
-            r -= std::abs(correctionValue) / 25622;
+            const int childCorrection = correction_value(*this, pos, ss + 1);
+            r -= 3 * (std::abs(correctionValue) + std::abs(childCorrection)) / (4 * 25622);
 
             // Increase reduction for cut nodes
             if (cutNode)
