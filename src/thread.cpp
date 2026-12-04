@@ -34,6 +34,7 @@
 #include "history.h"
 #include "memory.h"
 #include "movegen.h"
+#include "nnue/piece_policy.h"
 #include "position.h"
 #include "search.h"
 #include "syzygy/tbprobe.h"
@@ -315,6 +316,27 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
             rootMoves.emplace_back(m);
 
     Tablebases::Config tbConfig = Tablebases::rank_root_moves(options, pos, rootMoves);
+
+    if (options["PiecePolicy"] && std::string(options["EvalFile"]) == PiecePolicy::EvalFile
+        && limits.searchmoves.empty() && !tbConfig.rootInTB && !pos.checkers()
+        && rootMoves.size() > 1)
+    {
+        PiecePolicy::Counts counts{};
+        for (const auto& move : rootMoves)
+            ++counts[PiecePolicy::piece_index(pos, move.pv[0])];
+
+        auto& worker = *main_thread()->worker;
+        worker.accumulatorStack.reset();
+        const auto logits =
+          PiecePolicy::predict(pos, counts, worker.network[worker.numaAccessToken],
+                               worker.accumulatorStack, worker.refreshTable);
+        const auto bestType = std::max_element(logits.begin(), logits.end()) - logits.begin();
+        const auto preferred =
+          std::find_if(rootMoves.begin(), rootMoves.end(), [&](const auto& move) {
+              return PiecePolicy::piece_index(pos, move.pv[0]) == bestType;
+          });
+        std::rotate(rootMoves.begin(), preferred, preferred + 1);
+    }
 
     for (auto&& th : threads)
     {

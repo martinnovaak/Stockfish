@@ -65,7 +65,9 @@ class Network {
 
     Value evaluate(const Position&    pos,
                    AccumulatorStack&  accumulatorStack,
-                   AccumulatorCaches& cache) const;
+                   AccumulatorCaches& cache,
+                   u8*                activations = nullptr,
+                   int*               layerStack = nullptr) const;
 
 
     void verify(const std::function<void(std::string_view)>& f,

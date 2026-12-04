@@ -117,6 +117,7 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
                        Stockfish::Search::Skill::HighestElo));
 
     options.add("UCI_ShowWDL", Option(false));
+    options.add("PiecePolicy", Option(false));
 
     options.add(  //
       "SyzygyPath", Option("", [](const Option& o) {
