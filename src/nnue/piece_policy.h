@@ -26,11 +26,8 @@ inline std::array<double, PieceCount> predict(const Position&                pos
                                               const Eval::NNUE::Network&     network,
                                               Eval::NNUE::AccumulatorStack&  accumulators,
                                               Eval::NNUE::AccumulatorCaches& caches) {
-    static_assert(ActivationCount == Eval::NNUE::NetworkArchitecture::FC_1_OUTPUTS);
-
-    u8          activations[ActivationCount];
-    int         layerStack;
-    const Value rawEval = network.evaluate(pos, accumulators, caches, activations, &layerStack);
+    int layerStack;
+    const Value rawEval = network.evaluate(pos, accumulators, caches, nullptr, &layerStack);
     const auto* stack =
       std::find_if(std::begin(Stacks), std::end(Stacks),
                    [layerStack](const auto& entry) { return entry.id == layerStack; });
@@ -54,11 +51,7 @@ inline std::array<double, PieceCount> predict(const Position&                pos
         for (usize i = 0; i < features.size(); ++i)
             logit += features[i] * CheapWeights[i][p];
         if (stack != std::end(Stacks))
-        {
             logit += stack->bias[p];
-            for (int i = 0; i < ActivationCount; ++i)
-                logit += activations[i] * stack->activation[p][i];
-        }
         logits[p] = logit;
     }
 
