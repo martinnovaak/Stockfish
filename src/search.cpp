@@ -1139,13 +1139,26 @@ moves_loop:  // When in check, search starts here
     MovePicker mp(pos, ttData.move, depth, &mainHistory, &lowPlyHistory, &captureHistory, contHist,
                   &sharedHistory, ss->ply);
 
+    std::vector<Move> policyMoves;
+    if constexpr (rootNode)
+        if (rootDepth == 1 && pvIdx == 0)
+            policyMoves.swap(rootPolicyMoves);
+
+    usize policyIndex = 0;
+    const auto nextMove = [&]() {
+        if constexpr (rootNode)
+            if (!policyMoves.empty())
+                return policyIndex < policyMoves.size() ? policyMoves[policyIndex++] : Move::none();
+        return mp.next_move();
+    };
+
     value = bestValue;
 
     int moveCount = 0;
 
     // Step 14. Loop through all legal moves until no moves remain
     // or a beta cutoff occurs.
-    while ((move = mp.next_move()) != Move::none())
+    while ((move = nextMove()) != Move::none())
     {
         assert(move.is_ok());
 
