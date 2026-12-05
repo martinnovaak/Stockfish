@@ -34,6 +34,7 @@
 #include "history.h"
 #include "memory.h"
 #include "movegen.h"
+#include "nnue/piece_policy.h"
 #include "position.h"
 #include "search.h"
 #include "syzygy/tbprobe.h"
@@ -316,6 +317,32 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
 
     Tablebases::Config tbConfig = Tablebases::rank_root_moves(options, pos, rootMoves);
 
+    std::vector<Move> rootPolicyMoves;
+    if (limits.searchmoves.empty() && !tbConfig.rootInTB && !pos.checkers() && rootMoves.size() > 1)
+    {
+        PiecePolicy::Counts counts{};
+        for (const auto& move : rootMoves)
+            ++counts[PiecePolicy::piece_index(pos, move.pv[0])];
+
+        auto& worker = *main_thread()->worker;
+        worker.accumulatorStack.reset();
+        const auto logits =
+          PiecePolicy::predict(pos, counts, worker.network[worker.numaAccessToken],
+                               worker.accumulatorStack, worker.refreshTable);
+        rootPolicyMoves.reserve(rootMoves.size());
+        for (const auto& move : rootMoves)
+            rootPolicyMoves.push_back(move.pv[0]);
+        std::stable_sort(rootPolicyMoves.begin(), rootPolicyMoves.end(), [&](Move a, Move b) {
+            const int typeA = PiecePolicy::piece_index(pos, a);
+            const int typeB = PiecePolicy::piece_index(pos, b);
+            return logits[typeA] == logits[typeB] ? typeA < typeB : logits[typeA] > logits[typeB];
+        });
+
+        const auto preferred =
+          std::find(rootMoves.begin(), rootMoves.end(), rootPolicyMoves.front());
+        std::rotate(rootMoves.begin(), preferred, preferred + 1);
+    }
+
     for (auto&& th : threads)
     {
         th->run_custom_job([&]() {
@@ -324,6 +351,7 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
             th->worker->nmpMinPly                                                = 0;
             th->worker->rootDepth                                                = 0;
             th->worker->rootMoves                                                = rootMoves;
+            th->worker->rootPolicyMoves                                          = rootPolicyMoves;
             th->worker->rootPos.set(pos.fen(), pos.is_chess960());
             th->worker->rootPos.copy_state_infos(pos);
             th->worker->tbConfig = tbConfig;

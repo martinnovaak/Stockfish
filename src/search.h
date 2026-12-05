@@ -381,6 +381,8 @@ class Worker {
     Depth     rootDepth;
     bool      seekMate = false;
 
+    std::vector<Move> rootPolicyMoves;
+
     PVMoves lastIterationIdxPV;
 
     usize                     threadIdx, numaThreadIdx, numaTotal;
