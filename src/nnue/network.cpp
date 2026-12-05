@@ -158,7 +158,8 @@ int Network::layer_stack(const Position& pos) const {
 
 Value Network::evaluate(const Position&    pos,
                         AccumulatorStack&  accumulatorStack,
-                        AccumulatorCaches& cache) const {
+                        AccumulatorCaches& cache,
+                        int*               layerStack) const {
 
     constexpr u64 alignment = CacheLineSize;
 
@@ -169,6 +170,8 @@ Value Network::evaluate(const Position&    pos,
     NNZInfo<L1> nnzInfo;
 
     const int bucket = layer_stack(pos);
+    if (layerStack)
+        *layerStack = bucket;
 
     featureTransformer.transform(pos, accumulatorStack, cache, transformedFeatures, nnzInfo);
     const auto positional = network[bucket].propagate(transformedFeatures, nnzInfo);

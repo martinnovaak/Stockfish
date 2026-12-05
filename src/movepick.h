@@ -49,7 +49,8 @@ class MovePicker {
                const CapturePieceToHistory*,
                const PieceToHistory**,
                const SharedHistories*,
-               int);
+               int,
+               PieceType = NO_PIECE_TYPE);
     MovePicker(const Position&, Move, int, const CapturePieceToHistory*);
     Move next_move();
     void skip_quiet_moves();
@@ -59,6 +60,7 @@ class MovePicker {
     Move select(Pred);
     template<GenType T>
     ExtMove* generate_and_score();
+    void sort_moves(int limit);
 
     const Position&              pos;
     const ButterflyHistory*      mainHistory;
@@ -73,6 +75,7 @@ class MovePicker {
     int                          threshold;
     Depth                        depth;
     int                          ply;
+    PieceType                    policyPiece = NO_PIECE_TYPE;
     bool                         skipQuiets = false;
     ExtMove                      moves[MAX_MOVES];
 };

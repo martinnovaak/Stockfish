@@ -381,6 +381,8 @@ class Worker {
     Depth     rootDepth;
     bool      seekMate = false;
 
+    PieceType rootPolicyPiece;
+
     PVMoves lastIterationIdxPV;
 
     usize                     threadIdx, numaThreadIdx, numaTotal;

@@ -41,6 +41,7 @@
 #include "movepick.h"
 #include "nnue/network.h"
 #include "nnue/nnue_accumulator.h"
+#include "nnue/piece_policy.h"
 #include "position.h"
 #include "syzygy/tbprobe.h"
 #include "thread.h"
@@ -218,6 +219,20 @@ void Search::Worker::start_searching() {
           {0, {rootPos.checkers() ? -VALUE_MATE : VALUE_DRAW, rootPos}});
         main_manager()->updates.onBestmove(UCIEngine::move(Move::none()), "");
         return;
+    }
+
+    rootPolicyPiece = NO_PIECE_TYPE;
+    if (limits.searchmoves.empty() && !tbConfig.rootInTB && !rootPos.checkers()
+        && rootMoves.size() > 1)
+    {
+        PiecePolicy::Counts counts{};
+        for (const auto& move : rootMoves)
+            ++counts[PiecePolicy::piece_index(rootPos, move.pv[0])];
+
+        const auto logits = PiecePolicy::predict(rootPos, counts, network[numaAccessToken],
+                                                 accumulatorStack, refreshTable);
+        rootPolicyPiece = PieceType(PAWN + (std::max_element(logits.begin(), logits.end())
+                                           - logits.begin()));
     }
 
     // Main thread starts non-main threads, and begins own search
@@ -1137,7 +1152,7 @@ moves_loop:  // When in check, search starts here
 
 
     MovePicker mp(pos, ttData.move, depth, &mainHistory, &lowPlyHistory, &captureHistory, contHist,
-                  &sharedHistory, ss->ply);
+                  &sharedHistory, ss->ply, rootNode ? rootPolicyPiece : NO_PIECE_TYPE);
 
     value = bestValue;
 

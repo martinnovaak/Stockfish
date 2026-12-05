@@ -140,7 +140,8 @@ MovePicker::MovePicker(const Position&              p,
                        const CapturePieceToHistory* cph,
                        const PieceToHistory**       ch,
                        const SharedHistories*       sh,
-                       int                          pl) :
+                       int                          pl,
+                       PieceType                    policyPt) :
     pos(p),
     mainHistory(mh),
     lowPlyHistory(lph),
@@ -149,7 +150,8 @@ MovePicker::MovePicker(const Position&              p,
     sharedHistory(sh),
     ttMove(ttm),
     depth(d),
-    ply(pl) {
+    ply(pl),
+    policyPiece(policyPt) {
 
     first_stage = pos.checkers() ? EVASION : depth > 0 ? GOOD_CAPTURE : QSEARCH;
 
@@ -261,6 +263,22 @@ ExtMove* MovePicker::generate_and_score() {
     return it;
 }
 
+void MovePicker::sort_moves(int limit) {
+    constexpr int policyBonus = 2048;
+    const auto adjust = [&](int bonus) {
+        for (auto* move = cur; move < endCur; ++move)
+            if (type_of(pos.moved_piece(*move)) == policyPiece)
+                move->value += bonus;
+    };
+
+    if (policyPiece != NO_PIECE_TYPE)
+        adjust(policyBonus);
+    partial_insertion_sort(cur, endCur, limit);
+    // Keep the original scores for the SEE and quiet-move thresholds.
+    if (policyPiece != NO_PIECE_TYPE)
+        adjust(-policyBonus);
+}
+
 // Returns the next move satisfying a predicate function.
 // This never returns the TT move, as it was emitted before.
 template<typename Pred>
@@ -295,7 +313,7 @@ dispatch:
         else
             endCur = generate_and_score<CAPTURES>();
 
-        partial_insertion_sort(cur, endCur, std::numeric_limits<int>::min());
+        sort_moves(std::numeric_limits<int>::min());
 
         stage = first_stage;
         goto dispatch;
@@ -317,7 +335,7 @@ dispatch:
             cur    = endBadMoves;
             endCur = generate_and_score<QUIETS>();
 
-            partial_insertion_sort(cur, endCur, -3560 * depth);
+            sort_moves(-3560 * depth);
 
             stage = GOOD_QUIET;
             [[fallthrough]];

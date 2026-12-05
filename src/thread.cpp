@@ -396,7 +396,10 @@ void ThreadPool::start_searching() {
 
     for (auto&& th : threads)
         if (th != threads.front())
+        {
+            th->worker->rootPolicyPiece = threads.front()->worker->rootPolicyPiece;
             th->start_searching();
+        }
 }
 
 
