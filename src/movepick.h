@@ -53,6 +53,7 @@ class MovePicker {
     MovePicker(const Position&, Move, int, const CapturePieceToHistory*);
     Move next_move();
     void skip_quiet_moves();
+    void set_quiet_policy(const u8* fc1) { quietFc1 = fc1; }
 
    private:
     template<typename Pred>
@@ -73,6 +74,7 @@ class MovePicker {
     int                          threshold;
     Depth                        depth;
     int                          ply;
+    const u8*                    quietFc1 = nullptr;
     bool                         skipQuiets = false;
     ExtMove                      moves[MAX_MOVES];
 };

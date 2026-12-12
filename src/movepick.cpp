@@ -18,12 +18,14 @@
 
 #include "movepick.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>  // IWYU pragma: keep
 #include <limits>
 
 #include "bitboard.h"
 #include "misc.h"
+#include "nnue/quiet_model.h"
 #include "position.h"
 
 namespace Stockfish {
@@ -44,6 +46,15 @@ enum Stages : i8 {
 };
 
 namespace {
+
+constexpr int GoodQuietThreshold = -14000;
+
+int history_adjustment(const int (&weights)[33], const u8* fc1) {
+    int value = weights[0];
+    for (int i = 0; i < 32; ++i)
+        value += weights[i + 1] * fc1[i];
+    return std::clamp(value / 1024, -32, 32);
+}
 
 #ifdef USE_AVX512
 // Sorts up to 16 moves.
@@ -284,6 +295,15 @@ ExtMove* MovePicker::generate_and_score() {
     const auto* lph =
       Type == QUIETS && ply < LOW_PLY_HISTORY_SIZE ? &(*lowPlyHistory)[ply] : nullptr;
 
+    [[maybe_unused]] int pawnAdjustment = 0;
+    [[maybe_unused]] int contAdjustment = 0;
+    if constexpr (Type == QUIETS)
+        if (quietFc1)
+        {
+            pawnAdjustment = history_adjustment(QuietModel::HistoryWeights[0], quietFc1);
+            contAdjustment = history_adjustment(QuietModel::HistoryWeights[1], quietFc1);
+        }
+
     ExtMove* it = cur;
     for (const Move move : ml)
     {
@@ -305,13 +325,10 @@ ExtMove* MovePicker::generate_and_score() {
             // Use a local accumulator to eliminate redundant stores to m.value
 
             // histories
-            int value = 2 * (*mainHist)[m.raw()];
-            value += 2 * (*pawnHist)[pc][to];
-            value += (*ch0)[pc][to];
-            value += (*ch1)[pc][to];
-            value += (*ch2)[pc][to];
-            value += (*ch3)[pc][to];
-            value += (*ch5)[pc][to];
+            const int pawn = 2 * (*pawnHist)[pc][to];
+            const int cont = (*ch0)[pc][to] + (*ch1)[pc][to] + (*ch2)[pc][to]
+                           + (*ch3)[pc][to] + (*ch5)[pc][to];
+            int value = 2 * (*mainHist)[m.raw()] + pawn + cont;
 
             // penalty for moving to a square threatened by a lesser piece
             // or bonus for escaping an attack by a lesser piece.
@@ -324,6 +341,10 @@ ExtMove* MovePicker::generate_and_score() {
             // bonus for checks
             if ((pos.check_squares(pt) & to) && pos.see_ge(m, -75))
                 value += 16384;
+
+            if ((pawnAdjustment || contAdjustment) && value > GoodQuietThreshold)
+                value = std::max(GoodQuietThreshold + 1,
+                                 value + (pawnAdjustment * pawn + contAdjustment * cont) / 64);
 
             m.value = value;
         }
@@ -356,7 +377,6 @@ Move MovePicker::select(Pred filter) {
 // picking the move with the highest score from a list of generated moves.
 Move MovePicker::next_move() {
 
-    constexpr int goodQuietThreshold = -14000;
 dispatch:
     switch (stage)
     {
@@ -402,7 +422,7 @@ dispatch:
 
         case GOOD_QUIET :
             if (Move move = select([&]() {
-                    if (cur->value > goodQuietThreshold)
+                    if (cur->value > GoodQuietThreshold)
                         return true;
                     *endBadMoves++ = *cur;
                     return false;
