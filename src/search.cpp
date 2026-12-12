@@ -873,6 +873,12 @@ Value Search::Worker::search(
 
     // Step 5. Static evaluation of the position
     Value unadjustedStaticEval = VALUE_NONE;
+    u8 quietFc1[Eval::NNUE::NetworkArchitecture::FC_1_OUTPUTS];
+    bool hasQuietFc1 = false;
+    const auto evaluate_static = [&] {
+        hasQuietFc1 = cutNode && !excludedMove && depth >= 6;
+        return evaluate(pos, hasQuietFc1 ? quietFc1 : nullptr);
+    };
 
     // Skip early pruning when in check
     if (ss->inCheck)
@@ -884,7 +890,7 @@ Value Search::Worker::search(
         // Never assume anything about values stored in TT
         unadjustedStaticEval = ttData.eval;
         if (!is_valid(unadjustedStaticEval))
-            unadjustedStaticEval = evaluate(pos);
+            unadjustedStaticEval = evaluate_static();
 
         ss->staticEval = eval = to_corrected_static_eval(unadjustedStaticEval, correctionValue);
 
@@ -895,7 +901,7 @@ Value Search::Worker::search(
     }
     else
     {
-        unadjustedStaticEval = evaluate(pos);
+        unadjustedStaticEval = evaluate_static();
         ss->staticEval = eval = to_corrected_static_eval(unadjustedStaticEval, correctionValue);
 
         // Static evaluation is saved as it was before adjustment by correction history
@@ -1179,6 +1185,8 @@ moves_loop:  // When in check, search starts here
 
     MovePicker mp(pos, ttData.move, depth, &mainHistory, &lowPlyHistory, &captureHistory, contHist,
                   &sharedHistory, ss->ply);
+    if (hasQuietFc1 && depth >= 6)
+        mp.set_quiet_policy(quietFc1);
 
     value = bestValue;
 
@@ -1962,8 +1970,8 @@ TimePoint Search::Worker::elapsed() const {
 
 // Evaluate the current position of the game tree, from the point of view of
 // the side to move.
-Value Search::Worker::evaluate(const Position& pos) {
-    return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
+Value Search::Worker::evaluate(const Position& pos, u8* fc1) {
+    return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable, fc1);
 }
 
 namespace {

@@ -18,12 +18,14 @@
 
 #include "movepick.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>  // IWYU pragma: keep
 #include <limits>
 
 #include "bitboard.h"
 #include "misc.h"
+#include "nnue/quiet_model.h"
 #include "position.h"
 
 namespace Stockfish {
@@ -397,6 +399,9 @@ dispatch:
 
             partial_insertion_sort(cur, endCur, -3560 * depth);
 
+            if (quietFc1)
+                rerank_quiets(goodQuietThreshold);
+
             stage = GOOD_QUIET;
             [[fallthrough]];
 
@@ -429,6 +434,43 @@ dispatch:
         assert(false);
         sf_unreachable();
     }
+}
+
+void MovePicker::rerank_quiets(int threshold) {
+    const auto candidate = [&](ExtMove* it) {
+        while (it < endCur && it->value > threshold)
+        {
+            if (*it != ttMove && pos.legal(*it))
+                return it;
+            ++it;
+        }
+        return endCur;
+    };
+
+    auto* first = candidate(cur);
+    if (first == endCur)
+        return;
+
+    constexpr int MaxScoreGap = 4096;
+    auto* second = candidate(first + 1);
+    if (second == endCur || first->value - second->value > MaxScoreGap)
+        return;
+
+    const auto region = [&](Square square) {
+        const int index = relative_square(pos.side_to_move(), square);
+        return (index / 16) * 4 + (index % 8) / 2;
+    };
+    const auto score = [&](const ExtMove& move) {
+        const auto& weights = QuietModel::PieceWeights[type_of(pos.moved_piece(move)) - PAWN];
+        int value = weights[0] + QuietModel::FromWeights[region(move.from_sq())]
+                  + QuietModel::ToWeights[region(move.to_sq())];
+        for (int i = 0; i < 32; ++i)
+            value += weights[i + 1] * quietFc1[i];
+        return move.value + value / 64;
+    };
+
+    if (score(*second) > score(*first))
+        std::swap(*first, *second);
 }
 
 void MovePicker::skip_quiet_moves() {
